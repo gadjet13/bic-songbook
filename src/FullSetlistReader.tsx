@@ -221,7 +221,7 @@ export default function FullSetlistReader({title,songs,controls,shareToken,share
           <ReadingTextSize value={fontSize} onChange={changeFontSize}/>
         </div>
       </details>
-      <button type="button" disabled={!!controls.editor||!available.length} onClick={()=>stage.open(available[currentIndex]?.id)}>One-page view</button>
+      <button type="button" disabled={!!controls.editor||!available.length} onClick={()=>stage.open(available[currentIndex]?.id)}>Stage view</button>
       <button className="reader-exit" onClick={exit}>Exit reader</button>
     </nav>
     {shareLink}
