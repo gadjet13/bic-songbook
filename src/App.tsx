@@ -1108,7 +1108,7 @@ function App({library}: {library: SharedLibrary}) {
                 <label className="reader-content-choice">Reading content<select aria-label="Reading content" value={readingContent} onChange={event=>setReadingContent(event.target.value as 'lyrics'|'chords')}><option value="lyrics">Lyrics only</option><option value="chords">Lyrics + chords</option></select></label>
                 <ReadingColumns value={readerColumns} onChange={setReaderColumns}/>
                 <ReadingTextSize value={fontSize} onChange={setFontSize}/>
-                {!readerEdit&&<button type="button" onClick={()=>stage.open()}>One-page view</button>}
+                {!readerEdit&&<button type="button" onClick={()=>stage.open()}>Stage view</button>}
               </div>}
               {readingMode&&<small role="status">{wakeStatus}</small>}
               {readingMode&&canEditInReader&&<button type="button" hidden={!!readerEdit}

@@ -119,3 +119,17 @@
   .stage-print-output .setlist-cue[data-visibility="private"] { color: #000 !important; }
   .stage-print-output .setlist-cue { border: 1px solid #777; background: transparent; }
 }
+
+.stage-paged-reader {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 6px;
+  min-height: 0;
+}
+.stage-page-measure .stage-unit { width: auto; }
+.stage-paged-frame .song-line { white-space: pre-wrap; }
+.stage-paged-frame .song-line.song-bar-row { white-space: normal; }
+.stage-bar-measure { display: inline-block; white-space: pre; }
+.stage-page-columns [data-stage-overflow] { overflow: auto; overscroll-behavior: contain; }
+.stage-page-navigation { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.stage-page-navigation button { min-height: 44px; }

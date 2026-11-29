@@ -1,4 +1,4 @@
-import { Children, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Children, Fragment, cloneElement, isValidElement, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { displaySong } from './SongChart'
 import { CueText } from './SetlistCues'
@@ -7,6 +7,11 @@ import type { SetlistCue } from './lib/setlist-cues'
 import { balanceStageColumns, fitStageColumns, type StageColumn, type StageRow } from './lib/stage-layout'
 import { stageView } from './lib/stage-url'
 import { allowNavigation } from './lib/unsaved'
+import ReadingTextSize from './ReadingTextSize'
+import ReadingColumns from './ReadingColumns'
+import PagedStageChart from './PagedStageChart'
+import type { ReaderColumns } from './lib/reader-lines'
+import { useStageSwipe, type StageTurn } from './useStageSwipe'
 import './StageReader.css'
 
 export type StageChart = {
@@ -60,17 +65,31 @@ const previousKeys = ['j', 'ArrowLeft', 'PageUp']
 const nextKeys = ['k', 'ArrowRight', 'PageDown']
 type StageLayout = { size: number; scale: number; gap: number; columns: StageColumn[] }
 
-function FittedChart({chart, columns, paper = false, includePrivate = true, onSize, onSwipe}: {
-  chart: StageChart; columns: StageColumns; paper?: boolean; includePrivate?: boolean
-  onSize?: (size: number) => void; onSwipe?: (direction: -1 | 1) => void
-}) {
-  const frame = useRef<HTMLDivElement>(null)
-  const measure = useRef<HTMLDivElement>(null)
-  const touchStart = useRef<{id: number; x: number; y: number} | null>(null)
-  const [layout, setLayout] = useState<StageLayout | null>(null)
+function wrapStageBars(line: ReactNode) {
+  if (!isValidElement<{className: string; children: ReactNode}>(line) ||
+      !line.props.className.includes('song-bar-row')) return line
+  const measures: ReactNode[][] = [[]]
+  let firstBar = true
+  for (const part of Children.toArray(line.props.children)) {
+    const measure = measures[measures.length - 1]
+    measure.push(part)
+    if (typeof part === 'string' && /^\|+$/.test(part)) {
+      if (!firstBar) measures.push([])
+      firstBar = false
+    }
+  }
+  // Keep the closing parenthesis, if any, attached to the last measure.
+  if (measures.length > 1) {
+    const tail = measures.pop()!
+    measures[measures.length - 1].push(...tail)
+  }
+  return cloneElement(line, {}, measures.map((measure, index) =>
+    <Fragment key={index}>{index > 0 && <wbr/>}<span className="stage-bar-measure">{measure}</span></Fragment>))
+}
+
+function stageChartUnits(chart: StageChart, includePrivate = true, paged = false) {
   const { title, content, key, soundingKey, transpose = 0, capo } = chart
   const cues = (chart.cues ?? []).filter(cue => includePrivate || cue.scope === 'team')
-  const cueSignature = JSON.stringify(cues)
   const units: ReactNode[] = [
     <div className="stage-chart-heading">
       <h2>{title}</h2>
@@ -84,10 +103,23 @@ function FittedChart({chart, columns, paper = false, includePrivate = true, onSi
   </>, false, true)
   for (const block of sectionBlocks) {
     const [heading, lines] = block.props.children
-    const rows = Children.toArray(lines)
+    const rows = Children.toArray(lines).map(line => paged ? wrapStageBars(line) : line)
     if (heading) units.push(<>{heading}{rows.shift()}</>)
     units.push(...rows)
   }
+
+  return {units, signature: JSON.stringify([title, content, key, soundingKey, transpose, capo, cues])}
+}
+
+function FittedChart({chart, columns, paper = false, includePrivate = true, onSize, onSwipe}: {
+  chart: StageChart; columns: StageColumns; paper?: boolean; includePrivate?: boolean
+  onSize?: (size: number) => void; onSwipe?: (direction: -1 | 1) => void
+}) {
+  const frame = useRef<HTMLDivElement>(null)
+  const measure = useRef<HTMLDivElement>(null)
+  const [layout, setLayout] = useState<StageLayout | null>(null)
+  const { units, signature } = stageChartUnits(chart, includePrivate)
+  const swipe = useStageSwipe(onSwipe)
 
   useLayoutEffect(() => {
     const viewport = frame.current!
@@ -155,25 +187,9 @@ function FittedChart({chart, columns, paper = false, includePrivate = true, onSi
     observer.observe(viewport)
     document.fonts.ready.then(fit)
     return () => { active = false; observer.disconnect() }
-  }, [title, content, key, soundingKey, transpose, capo, cueSignature, columns, paper, onSize])
+  }, [signature, columns, paper, onSize])
 
-  return <div className="stage-chart-frame" ref={frame} data-swipe={!!onSwipe || undefined}
-    onTouchStart={onSwipe && (event => {
-      const touch = event.touches[0]
-      touchStart.current = event.touches.length === 1
-        ? {id: touch.identifier, x: touch.clientX, y: touch.clientY} : null
-    })}
-    onTouchCancel={() => { touchStart.current = null }}
-    onTouchEnd={onSwipe && (event => {
-      const start = touchStart.current
-      touchStart.current = null
-      if (!start || event.touches.length) return
-      const touch = Array.from(event.changedTouches).find(point => point.identifier === start.id)
-      if (!touch) return
-      const x = touch.clientX - start.x
-      const y = touch.clientY - start.y
-      if (Math.abs(x) >= 50 && Math.abs(x) > Math.abs(y) * 1.5) onSwipe(x < 0 ? 1 : -1)
-    })}>
+  return <div className="stage-chart-frame" ref={frame} {...swipe}>
     <div className="stage-chart stage-measure" ref={measure} aria-hidden="true">
       {units.map((unit, i) => <div className="stage-unit" key={i}>{unit}</div>)}
     </div>
@@ -188,11 +204,25 @@ function FittedChart({chart, columns, paper = false, includePrivate = true, onSi
   </div>
 }
 
+function storedStagePreference(key: string) {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+
 export default function StageReader({charts, index, select, exit, setlist = false}: {
   charts: StageChart[]; index: number; select?: (index: number) => void; exit: () => void; setlist?: boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const options = useRef<HTMLDetailsElement>(null)
+  const pageReader = useRef<{turn: StageTurn}>(null)
+  const [paged, setPaged] = useState(() => storedStagePreference('bic-stage-layout') === 'paged')
+  const [fontSize, setFontSize] = useState(() => {
+    const saved = Number(storedStagePreference('bic-stage-page-font'))
+    return Number.isInteger(saved) && saved >= 12 && saved <= 32 ? saved : 18
+  })
+  const [pageColumns, setPageColumns] = useState<ReaderColumns>(() => {
+    const saved = storedStagePreference('bic-stage-page-columns')
+    return saved === 'one' || saved === 'two' ? saved : 'auto'
+  })
   const [columns, setColumns] = useState<StageColumns>(() => {
     try {
       const saved = localStorage.getItem('bic-stage-columns')
@@ -206,6 +236,7 @@ export default function StageReader({charts, index, select, exit, setlist = fals
   const [orientation, setOrientation] = useState<Orientation>('portrait')
   const [print, setPrint] = useState<{charts: StageChart[]; columns: StageColumns; includePrivate: boolean; orientation: Orientation} | null>(null)
   const current = charts[index]
+  const pagedChart = paged && current ? stageChartUnits(current, true, true) : null
 
   useLayoutEffect(() => {
     const element = dialog.current!
@@ -216,6 +247,13 @@ export default function StageReader({charts, index, select, exit, setlist = fals
   useEffect(() => {
     try { localStorage.setItem('bic-stage-columns', columns) } catch { /* Storage is optional. */ }
   }, [columns])
+  useEffect(() => {
+    try {
+      localStorage.setItem('bic-stage-layout', paged ? 'paged' : 'fit')
+      localStorage.setItem('bic-stage-page-font', String(fontSize))
+      localStorage.setItem('bic-stage-page-columns', pageColumns)
+    } catch { /* Storage is optional. */ }
+  }, [paged, fontSize, pageColumns])
 
   useEffect(() => {
     function keys(event: KeyboardEvent) {
@@ -232,14 +270,18 @@ export default function StageReader({charts, index, select, exit, setlist = fals
           event.shiftKey || print || options.current?.open ||
           (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]'))) return
       const direction = previousKeys.includes(event.key) ? -1 : nextKeys.includes(event.key) ? 1 : 0
-      if (setlist && select && direction) {
+      if (paged && direction && event.key !== 'j' && event.key !== 'k' && pageReader.current) {
+        if (event.target instanceof Element && event.target.closest('[data-stage-overflow]')) return
+        event.preventDefault()
+        pageReader.current.turn(direction)
+      } else if (setlist && select && direction) {
         event.preventDefault()
         if (charts[index + direction]) select(index + direction)
       }
     }
     window.addEventListener('keydown', keys, true)
     return () => window.removeEventListener('keydown', keys, true)
-  }, [charts, index, select, exit, print, setlist])
+  }, [charts, index, select, exit, print, setlist, paged])
 
   useEffect(() => {
     if (!print) return
@@ -265,20 +307,29 @@ export default function StageReader({charts, index, select, exit, setlist = fals
   }
 
   return createPortal(<>
-    <dialog className="stage-reader" ref={dialog} aria-label="One-page reader"
+    <dialog className="stage-reader" ref={dialog} aria-label="Stage reader"
       onCancel={event => { event.preventDefault(); if (!print) exit() }}>
       <div className="stage-reader-layout">
         <div className="stage-toolbar">
           {setlist && <nav aria-label="Stage song navigation">
-            <button disabled={index <= 0} aria-keyshortcuts={previousKeys.join(' ')} onClick={() => select?.(index - 1)}>Previous (j)</button>
-            <span aria-live="polite">{current ? `${index + 1} / ${charts.length}` : 'No songs'}</span>
-            <button disabled={index + 1 >= charts.length} aria-keyshortcuts={nextKeys.join(' ')} onClick={() => select?.(index + 1)}>Next (k)</button>
+            <button disabled={index <= 0} aria-keyshortcuts={paged ? 'j' : previousKeys.join(' ')} onClick={() => select?.(index - 1)}>{paged ? 'Previous song (j)' : 'Previous (j)'}</button>
+            <span aria-live="polite">{current ? `Song ${index + 1} of ${charts.length}` : 'No songs'}</span>
+            <button disabled={index + 1 >= charts.length} aria-keyshortcuts={paged ? 'k' : nextKeys.join(' ')} onClick={() => select?.(index + 1)}>{paged ? 'Next song (k)' : 'Next (k)'}</button>
           </nav>}
-          <label className="reading-columns">Columns
+          <label className="reading-columns">Layout
+            <select aria-label="Layout" value={paged ? 'paged' : 'fit'} onChange={event => setPaged(event.target.value === 'paged')}>
+              <option value="fit">Fit to one page</option>
+              <option value="paged">Use multiple pages</option>
+            </select>
+          </label>
+          {paged ? <>
+            <ReadingColumns value={pageColumns} onChange={setPageColumns}/>
+            <ReadingTextSize value={fontSize} onChange={setFontSize} minimum={12}/>
+          </> : <label className="reading-columns">Columns
             <select value={columns} onChange={event => setColumns(event.target.value as StageColumns)}>
               {columnOptions.map((option, count) => <option key={option} value={option}>{count || 'Auto'}</option>)}
             </select>
-          </label>
+          </label>}
           <details ref={options} className="stage-print">
             <summary>Print</summary>
             <div>
@@ -293,14 +344,16 @@ export default function StageReader({charts, index, select, exit, setlist = fals
               {setlist && <button disabled={!charts.length || !!print} onClick={() => printCharts(charts)}>Print full set</button>}
             </div>
           </details>
-          <button onClick={exit}>Exit one-page view</button>
+          <button onClick={exit}>Exit stage view</button>
         </div>
-        {current ? <FittedChart chart={current} columns={columns} onSize={setFittedSize}
+        {current ? (pagedChart ? <PagedStageChart key={current.id} ref={pageReader} {...pagedChart}
+          fontSize={fontSize} columns={pageColumns} canSwipe={() => !print && !options.current?.open}/>
+          : <FittedChart chart={current} columns={columns} onSize={setFittedSize}
           onSwipe={setlist && select && !print ? direction => {
             if (!options.current?.open && charts[index + direction]) select(index + direction)
-          } : undefined}/>
+          } : undefined}/>)
           : <p>No songs available.</p>}
-        {current && fittedSize < 12 && <p className="stage-fit-note" role="status">Small text in this chart. <button onClick={exit}>Open standard reader</button></p>}
+        {current && !paged && fittedSize < 12 && <p className="stage-fit-note" role="status">Small text in this chart. <button onClick={() => setPaged(true)}>Use multiple pages</button></p>}
       </div>
     </dialog>
     {print && <div className="stage-print-output" data-orientation={print.orientation} aria-hidden="true">
