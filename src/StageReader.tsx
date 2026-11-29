@@ -214,6 +214,7 @@ export default function StageReader({charts, index, select, exit, setlist = fals
   const dialog = useRef<HTMLDialogElement>(null)
   const options = useRef<HTMLDetailsElement>(null)
   const pageReader = useRef<{turn: StageTurn}>(null)
+  const [lastPageSong, setLastPageSong] = useState<string | null>(null)
   const [paged, setPaged] = useState(() => storedStagePreference('bic-stage-layout') === 'paged')
   const [fontSize, setFontSize] = useState(() => {
     const saved = Number(storedStagePreference('bic-stage-page-font'))
@@ -237,6 +238,18 @@ export default function StageReader({charts, index, select, exit, setlist = fals
   const [print, setPrint] = useState<{charts: StageChart[]; columns: StageColumns; includePrivate: boolean; orientation: Orientation} | null>(null)
   const current = charts[index]
   const pagedChart = paged && current ? stageChartUnits(current, true, true) : null
+
+  function changeLayout(usePages: boolean) {
+    setLastPageSong(null)
+    setPaged(usePages)
+  }
+
+  function changeSong(direction: -1 | 1, turnFromBoundary = false) {
+    const target = charts[index + direction]
+    if (!setlist || !select || !target) return
+    setLastPageSong(turnFromBoundary && direction < 0 ? target.id : null)
+    select(index + direction)
+  }
 
   useLayoutEffect(() => {
     const element = dialog.current!
@@ -270,8 +283,9 @@ export default function StageReader({charts, index, select, exit, setlist = fals
           event.shiftKey || print || options.current?.open ||
           (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]'))) return
       const direction = previousKeys.includes(event.key) ? -1 : nextKeys.includes(event.key) ? 1 : 0
-      if (paged && direction && event.key !== 'j' && event.key !== 'k' && pageReader.current) {
-        if (event.target instanceof Element && event.target.closest('[data-stage-overflow]')) return
+      if (paged && direction && pageReader.current) {
+        const scrolling = event.target instanceof Element && event.target.closest('[data-stage-overflow]')
+        if (scrolling && event.key !== 'j' && event.key !== 'k') return
         event.preventDefault()
         pageReader.current.turn(direction)
       } else if (setlist && select && direction) {
@@ -312,12 +326,12 @@ export default function StageReader({charts, index, select, exit, setlist = fals
       <div className="stage-reader-layout">
         <div className="stage-toolbar">
           {setlist && <nav aria-label="Stage song navigation">
-            <button disabled={index <= 0} aria-keyshortcuts={paged ? 'j' : previousKeys.join(' ')} onClick={() => select?.(index - 1)}>{paged ? 'Previous song (j)' : 'Previous (j)'}</button>
+            <button disabled={index <= 0} aria-keyshortcuts={paged ? undefined : previousKeys.join(' ')} onClick={() => changeSong(-1)}>{paged ? 'Previous song' : 'Previous (j)'}</button>
             <span aria-live="polite">{current ? `Song ${index + 1} of ${charts.length}` : 'No songs'}</span>
-            <button disabled={index + 1 >= charts.length} aria-keyshortcuts={paged ? 'k' : nextKeys.join(' ')} onClick={() => select?.(index + 1)}>{paged ? 'Next song (k)' : 'Next (k)'}</button>
+            <button disabled={index + 1 >= charts.length} aria-keyshortcuts={paged ? undefined : nextKeys.join(' ')} onClick={() => changeSong(1)}>{paged ? 'Next song' : 'Next (k)'}</button>
           </nav>}
           <label className="reading-columns">Layout
-            <select aria-label="Layout" value={paged ? 'paged' : 'fit'} onChange={event => setPaged(event.target.value === 'paged')}>
+            <select aria-label="Layout" value={paged ? 'paged' : 'fit'} onChange={event => changeLayout(event.target.value === 'paged')}>
               <option value="fit">Fit to one page</option>
               <option value="paged">Use multiple pages</option>
             </select>
@@ -346,14 +360,18 @@ export default function StageReader({charts, index, select, exit, setlist = fals
           </details>
           <button onClick={exit}>Exit stage view</button>
         </div>
-        {current ? (pagedChart ? <PagedStageChart key={current.id} ref={pageReader} {...pagedChart}
-          fontSize={fontSize} columns={pageColumns} canSwipe={() => !print && !options.current?.open}/>
+        {current ? (pagedChart ? <PagedStageChart songId={current.id} ref={pageReader} {...pagedChart}
+          fontSize={fontSize} columns={pageColumns} canSwipe={() => !print && !options.current?.open}
+          enterAtEnd={lastPageSong === current.id}
+          previousSong={!!(setlist && select && charts[index - 1])}
+          nextSong={!!(setlist && select && charts[index + 1])}
+          turnSong={direction => changeSong(direction, true)}/>
           : <FittedChart chart={current} columns={columns} onSize={setFittedSize}
           onSwipe={setlist && select && !print ? direction => {
             if (!options.current?.open && charts[index + direction]) select(index + direction)
           } : undefined}/>)
           : <p>No songs available.</p>}
-        {current && !paged && fittedSize < 12 && <p className="stage-fit-note" role="status">Small text in this chart. <button onClick={() => setPaged(true)}>Use multiple pages</button></p>}
+        {current && !paged && fittedSize < 12 && <p className="stage-fit-note" role="status">Small text in this chart. <button onClick={() => changeLayout(true)}>Use multiple pages</button></p>}
       </div>
     </dialog>
     {print && <div className="stage-print-output" data-orientation={print.orientation} aria-hidden="true">
