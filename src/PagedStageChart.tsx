@@ -11,13 +11,14 @@ type Layout = {
   overflow: Set<number>
 }
 
-export default function PagedStageChart({units, signature, fontSize, columns, ref, canSwipe}: {
-  units: ReactNode[]; signature: string; fontSize: number; columns: ReaderColumns
+export default function PagedStageChart({songId, units, signature, fontSize, columns, ref, canSwipe, enterAtEnd, previousSong, nextSong, turnSong}: {
+  songId: string; units: ReactNode[]; signature: string; fontSize: number; columns: ReaderColumns
   ref: Ref<{turn: StageTurn}>; canSwipe: () => boolean
+  enterAtEnd: boolean; previousSong: boolean; nextSong: boolean; turnSong: StageTurn
 }) {
   const frame = useRef<HTMLDivElement>(null)
   const measure = useRef<HTMLDivElement>(null)
-  const [view, setView] = useState<{layout: Layout; page: number; anchor: number} | null>(null)
+  const [view, setView] = useState<{songId: string; layout: Layout; page: number; anchor: number} | null>(null)
   const gap = Math.max(12, Math.ceil(fontSize * .75))
 
   useLayoutEffect(() => {
@@ -38,10 +39,14 @@ export default function PagedStageChart({units, signature, fontSize, columns, re
       })
       const layout = {pages: paginateStage(heights, height, count), overflow, width, height, count}
       setView(current => {
-        const anchor = current?.anchor ?? 0
+        if (current?.songId !== songId) {
+          const page = enterAtEnd ? Math.max(0, layout.pages.length - 1) : 0
+          return {songId, layout, page, anchor: layout.pages[page]?.[0]?.[0] ?? 0}
+        }
+        const anchor = current.anchor
         const matched = layout.pages.findIndex(page => page.some(column => column.includes(anchor)))
-        const page = matched >= 0 ? matched : Math.max(0, Math.min(current?.page ?? 0, layout.pages.length - 1))
-        return {layout, page, anchor: matched >= 0 ? anchor : layout.pages[page]?.[0]?.[0] ?? 0}
+        const page = matched >= 0 ? matched : Math.max(0, Math.min(current.page, layout.pages.length - 1))
+        return {songId, layout, page, anchor: matched >= 0 ? anchor : layout.pages[page]?.[0]?.[0] ?? 0}
       })
     }
 
@@ -50,46 +55,47 @@ export default function PagedStageChart({units, signature, fontSize, columns, re
     observer.observe(viewport)
     document.fonts.ready.then(rebuild)
     return () => { active = false; observer.disconnect() }
-  }, [signature, fontSize, columns, gap])
+  }, [songId, signature, fontSize, columns, gap, enterAtEnd])
+
+  const current = view?.songId === songId ? view : null
+  const page = current?.page ?? 0
+  const pageCount = current?.layout.pages.length ?? 1
 
   function turn(direction: -1 | 1) {
-    setView(current => {
-      if (!current) return current
-      const page = current.page + direction
-      const anchor = current.layout.pages[page]?.[0]?.[0]
-      return anchor === undefined ? current : {...current, page, anchor}
-    })
+    if (!current) return
+    const nextPage = page + direction
+    const anchor = current.layout.pages[nextPage]?.[0]?.[0]
+    if (anchor !== undefined) setView({...current, page: nextPage, anchor})
+    else if (direction < 0 ? previousSong : nextSong) turnSong(direction)
   }
 
   useImperativeHandle(ref, () => ({turn}))
   const swipe = useStageSwipe(direction => { if (canSwipe()) turn(direction) })
-  const page = view?.page ?? 0
-  const pageCount = view?.layout.pages.length ?? 1
 
   return <div className="stage-paged-reader">
     <div ref={frame} className="stage-chart-frame stage-paged-frame" {...swipe}>
       <div ref={measure} className="stage-chart stage-measure stage-page-measure" style={{fontSize}} aria-hidden="true">
         {units.map((unit, index) => <div className="stage-unit" key={index}>{unit}</div>)}
       </div>
-      {view && <div className="stage-chart stage-columns stage-page-columns" style={{
-        fontSize, '--stage-column-gap': `${gap}px`, gridTemplateColumns: `repeat(${view.layout.count}, ${view.layout.width}px)`,
+      {current && <div className="stage-chart stage-columns stage-page-columns" style={{
+        fontSize, '--stage-column-gap': `${gap}px`, gridTemplateColumns: `repeat(${current.layout.count}, ${current.layout.width}px)`,
       } as CSSProperties}>
-        {view.layout.pages[page]?.map((column, index) => <div className="stage-column" key={index}>
+        {current.layout.pages[page]?.map((column, index) => <div className="stage-column" key={index}>
           {column.map(row => {
-            const overflow = view.layout.overflow.has(row)
+            const overflow = current.layout.overflow.has(row)
             return <div className="stage-unit" key={row} data-stage-overflow={overflow || undefined}
               tabIndex={overflow ? 0 : undefined} role={overflow ? 'region' : undefined} aria-label={overflow ? 'Scrollable chart row' : undefined}
-              style={overflow ? {maxHeight: view.layout.height} : undefined}>{units[row]}</div>
+              style={overflow ? {maxHeight: current.layout.height} : undefined}>{units[row]}</div>
           })}
         </div>)}
       </div>}
     </div>
     <nav className="stage-page-navigation" aria-label="Chart pages">
-      <button type="button" disabled={page === 0} onClick={() => turn(-1)}
-        aria-keyshortcuts="ArrowLeft PageUp">Previous page</button>
+      <button type="button" disabled={!current || (page === 0 && !previousSong)} onClick={() => turn(-1)}
+        aria-keyshortcuts="j ArrowLeft PageUp">Previous page (j)</button>
       <span aria-live="polite">Page {page + 1} of {pageCount}</span>
-      <button type="button" disabled={page + 1 >= pageCount} onClick={() => turn(1)}
-        aria-keyshortcuts="ArrowRight PageDown">Next page</button>
+      <button type="button" disabled={!current || (page + 1 >= pageCount && !nextSong)} onClick={() => turn(1)}
+        aria-keyshortcuts="k ArrowRight PageDown">Next page (k)</button>
     </nav>
   </div>
 }
