@@ -17,7 +17,7 @@ export default function PagedStageChart({units, signature, fontSize, columns, re
 }) {
   const frame = useRef<HTMLDivElement>(null)
   const measure = useRef<HTMLDivElement>(null)
-  const [view, setView] = useState<{layout: Layout; page: number} | null>(null)
+  const [view, setView] = useState<{layout: Layout; page: number; anchor: number} | null>(null)
   const gap = Math.max(12, Math.ceil(fontSize * .75))
 
   useLayoutEffect(() => {
@@ -38,9 +38,10 @@ export default function PagedStageChart({units, signature, fontSize, columns, re
       })
       const layout = {pages: paginateStage(heights, height, count), overflow, width, height, count}
       setView(current => {
-        const first = current?.layout.pages[current.page]?.[0]?.[0] ?? 0
-        const matched = layout.pages.findIndex(page => page.some(column => column.includes(first)))
-        return {layout, page: matched >= 0 ? matched : Math.min(current?.page ?? 0, layout.pages.length - 1)}
+        const anchor = current?.anchor ?? 0
+        const matched = layout.pages.findIndex(page => page.some(column => column.includes(anchor)))
+        const page = matched >= 0 ? matched : Math.max(0, Math.min(current?.page ?? 0, layout.pages.length - 1))
+        return {layout, page, anchor: matched >= 0 ? anchor : layout.pages[page]?.[0]?.[0] ?? 0}
       })
     }
 
@@ -55,7 +56,8 @@ export default function PagedStageChart({units, signature, fontSize, columns, re
     setView(current => {
       if (!current) return current
       const page = current.page + direction
-      return page < 0 || page >= current.layout.pages.length ? current : {...current, page}
+      const anchor = current.layout.pages[page]?.[0]?.[0]
+      return anchor === undefined ? current : {...current, page, anchor}
     })
   }
 
@@ -76,7 +78,7 @@ export default function PagedStageChart({units, signature, fontSize, columns, re
           {column.map(row => {
             const overflow = view.layout.overflow.has(row)
             return <div className="stage-unit" key={row} data-stage-overflow={overflow || undefined}
-              tabIndex={overflow ? 0 : undefined} aria-label={overflow ? 'Scrollable chart row' : undefined}
+              tabIndex={overflow ? 0 : undefined} role={overflow ? 'region' : undefined} aria-label={overflow ? 'Scrollable chart row' : undefined}
               style={overflow ? {maxHeight: view.layout.height} : undefined}>{units[row]}</div>
           })}
         </div>)}
