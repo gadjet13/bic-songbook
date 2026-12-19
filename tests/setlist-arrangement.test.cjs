@@ -32,3 +32,10 @@ test('capo shapes transpose both slash chord notes and leave the original chart 
   const unknown = { ...original, key: 'Unknown' }
   assert.equal(helpers.arrangedSong(unknown, 4), unknown)
 })
+
+test('capo chords use the shape key signature', () => {
+ const song = {key:'G',content:'{C} {G/C}'}
+ assert.equal(helpers.arrangedSong(song,2).content,'{Bb} {F/Bb}')
+ assert.equal(helpers.arrangedSong({...song,setlist_key:'F'}).content,'{Bb} {F/Bb}')
+ assert.equal(helpers.arrangedSong({key:'F',content:'{Gm/Bb}'},3).content,'{Em/G}')
+})

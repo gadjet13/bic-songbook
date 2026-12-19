@@ -1,5 +1,5 @@
 import type { Song } from '../App'
-import { transposeChord, transposeSongContent } from './chord/transpose'
+import { getCurrentKey, keyUsesFlats, transposeChord, transposeSongContent } from './chord/transpose'
 
 export const soundingTonics = ['C','C#','Db','D','D#','Eb','E','F','F#','Gb','G','G#','Ab','A','A#','Bb','B'] as const
 const chromatic = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B']
@@ -27,9 +27,8 @@ export function arrangedSong(song:Song,capo=0): Song {
   const pitch=(note:string)=>chromatic.indexOf(transposeChord(note,0))
   const from=pitch(base[1]),to=pitch(target[1])
   if(from<0||to<0)return song
-  const flats=target[1].includes('b')
-  return {...song,key:capo?transposeChord(sounding,-capo,flats):sounding,
-    content:transposeSongContent(song.content,to-from-capo,flats)}
+  const key=getCurrentKey(sounding,-capo)
+  return {...song,key,content:transposeSongContent(song.content,to-from-capo,keyUsesFlats(key))}
 }
 
 export function capoStorageKey(userId:string,listId:string,songId:number) {
