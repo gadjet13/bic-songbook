@@ -26,7 +26,7 @@ import { draftKey,readSongDrafts,writeSongDraft,removeSongDraft,canResumeSongDra
 import type { SongDraft } from './lib/song-drafts'
 import { loginPersistence } from './lib/login-storage'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { transposeSongContent } from './lib/chord/transpose'
+import { getCurrentKey, keyUsesFlats, transposeSongContent } from './lib/chord/transpose'
 import './App.css'
 import './Songbook.css'
 import { parseSongFile, downloadSongs, makeSongLink, readSongLink } from './lib/sharing'
@@ -59,64 +59,6 @@ export type Song = {
   key: string
   category: string
   content: string
-}
-
-const NOTES = [
-  'C',
-  'C#',
-  'D',
-  'D#',
-  'E',
-  'F',
-  'F#',
-  'G',
-  'G#',
-  'A',
-  'A#',
-  'B',
-]
-
-const DISPLAY_NOTES = [
-  'C',
-  'Db',
-  'D',
-  'Eb',
-  'E',
-  'F',
-  'F#',
-  'G',
-  'Ab',
-  'A',
-  'Bb',
-  'B',
-]
-
-const FLAT_TO_SHARP: Record<string, string> = {
-  Db: 'C#',
-  Eb: 'D#',
-  Gb: 'F#',
-  Ab: 'G#',
-  Bb: 'A#',
-}
-
-function getCurrentKey(
-  originalKey: string,
-  semitones: number,
-) {
-  const match = originalKey.match(/^([A-G](?:#|b)?)(m|maj|min)?$/)
-  if (!match) return originalKey
-  const root = match[1]
-  const normalizedKey = FLAT_TO_SHARP[root] ?? root
-
-  const index = NOTES.indexOf(normalizedKey)
-
-  if (index === -1) {
-    return originalKey
-  }
-
-  return DISPLAY_NOTES[
-    (index + semitones + 12) % 12
-  ] + (match[2] ?? '')
 }
 
 export type SharedLibrary = {
@@ -534,7 +476,7 @@ function App({library}: {library: SharedLibrary}) {
     const key = getCurrentKey(selectedSong.key,transpose)
     setSavingKey(true)
     try {
-      const saved = await library.update({...selectedSong,key,content:transposeSongContent(selectedSong.content,transpose,key.includes('b'))})
+      const saved = await library.update({...selectedSong,key,content:transposeSongContent(selectedSong.content,transpose,keyUsesFlats(key))})
       if (currentSongId.current===saved.id) {
         setSelectedSong(saved)
         setTranspose(0)
@@ -810,7 +752,7 @@ function App({library}: {library: SharedLibrary}) {
         setNotice(format === 'formatted' ? 'Formatted lyrics copied.' : 'Lyrics copied as plain text.')
         return
       }
-      const text = transposeSongContent(selectedSong.content, transpose, getCurrentKey(selectedSong.key, transpose).includes('b'))
+      const text = transposeSongContent(selectedSong.content, transpose, keyUsesFlats(getCurrentKey(selectedSong.key, transpose)))
       await navigator.clipboard.writeText(text)
       setNotice('Song copied with chords in the displayed key.')
     } catch {

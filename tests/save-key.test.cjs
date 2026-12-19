@@ -55,3 +55,22 @@ test('rendered chart rows retain source locations across merged chord rows',()=>
  assert.match(rows[1].text,/^\{D\}Word\{G\}/)
  assert.equal(rows[3].text,'(|D / G / |)\r')
 })
+
+test('chord roots and bass notes follow major and minor key signatures', () => {
+ const {keyUsesFlats}=exportsObject
+ for (const key of ['F','Fmaj','Bb','Eb','Ab','Db','Gb','Dm','Gmin','Cm','Fm','Bbm','Ebm']) {
+  assert.equal(transposeSongContent('{A#maj7} {F/A#}',0,keyUsesFlats(key)),'{Bbmaj7} {F/Bb}',key)
+ }
+ for (const key of ['G','D','A','E','B','F#','C#','Em','Bm','F#m','C#min','G#m','C','Am']) {
+  assert.equal(transposeSongContent('{Gb} {D/Gb}',0,keyUsesFlats(key)),'{F#} {D/F#}',key)
+ }
+})
+
+test('transposing respects selected spellings and uses common destination keys', () => {
+ const {getCurrentKey,keyUsesFlats}=exportsObject
+ for (const key of ['F#','Gb','C#','Db','G#m']) assert.equal(getCurrentKey(key,0),key)
+ assert.equal(getCurrentKey('Bm',2),'C#m')
+ const key=getCurrentKey('G',-2)
+ assert.equal(key,'F')
+ assert.equal(transposeSongContent('| G / C / |',-2,keyUsesFlats(key)),'| F / Bb / |')
+})

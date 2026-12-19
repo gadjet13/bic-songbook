@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { chartCueLocations } from './lib/cue-locations'
 import { compactSectionRepeats, parseSongFlow, resolveSectionRepeats } from './lib/song-flow'
 import { readingWords } from './lib/reader-lines'
-import { barChordParts, storedChartLines, lyricsOnly, transposeChord } from './lib/chord/transpose'
+import { barChordParts, keyUsesFlats, storedChartLines, lyricsOnly, transposeChord } from './lib/chord/transpose'
 
 export function displaySong(
   content: string,
@@ -17,7 +17,7 @@ export function displaySong(
   const lines = showChords
     ? storedChartLines(content)
     : lyricsOnly(content).split('\n').map((text, sourceLine) => ({text, sourceLine}))
-  const useFlats = currentKey.includes('b')
+  const useFlats = keyUsesFlats(currentKey)
   const headings = new Map(chartCueLocations(content).map(section => [section.lineIndex, section]))
 
   const groups: { heading?: string; sourceLine?: number; cueId?: string; lines: typeof lines }[] = []

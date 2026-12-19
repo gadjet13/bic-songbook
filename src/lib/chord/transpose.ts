@@ -2,6 +2,31 @@ const SHARP_NOTES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B']
 const FLAT_NOTES = ['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B']
 const ENHARMONIC: Record<string, string> = { Db:'C#', Eb:'D#', Gb:'F#', Ab:'G#', Bb:'A#' }
 
+const keyPattern = /^([A-G](?:#|b)?)(m|maj|min)?$/
+
+function isMinor(suffix?: string) {
+  return suffix === 'm' || suffix === 'min'
+}
+
+export function keyUsesFlats(key: string): boolean {
+  const match = keyPattern.exec(key.trim())
+  if (!match) return false
+  const [, tonic, suffix] = match
+  // Natural tonics with flat signatures are F major and D, G, C, F minor.
+  return tonic.endsWith('b') || (isMinor(suffix) ? ['D', 'G', 'C', 'F'].includes(tonic) : tonic === 'F')
+}
+
+export function getCurrentKey(key: string, semitones: number): string {
+  const match = keyPattern.exec(key.trim())
+  if (!match || semitones % 12 === 0) return key
+  const [, tonic, suffix = ''] = match
+  const sharp = transposeNote(tonic, semitones, false)
+  // Prefer common key names when the user hasn't selected a spelling.
+  const preferSharp = isMinor(suffix) ? ['C#', 'F#', 'G#'] : ['F#']
+  const root = preferSharp.includes(sharp) ? sharp : transposeNote(tonic, semitones, true)
+  return root + suffix
+}
+
 const chordPattern = /^[A-G](?:#|b)?(?:(?:maj|min|dim|aug|sus|add|omit|no|m|M)|\d|[#b()+-])*(?:\/[A-G](?:#|b)?)?\/*$/
 
 
